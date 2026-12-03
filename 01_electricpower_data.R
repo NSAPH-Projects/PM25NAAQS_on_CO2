@@ -36,6 +36,8 @@ destfile <- "co2_sector.xlsx"
 data <- read_excel(destfile, sheet = 6, skip = 1)
 head(data)
 
+
+
 ## Transpose the dataset for convenience
 CO2 <-as.data.frame(t(data[,-1]))
 head(CO2)
@@ -112,6 +114,7 @@ combine_theme_data <- function(folder_path, suffix = "") {
 Population <- combine_theme_data(paste(project.dir,"/covariates/Population/",sep=""), 
                                  suffix = "POP")
 
+
 #Change date format to display just year
 Population$observation_date <- format(as.Date(Population$observation_date),"%Y")
 Population <- Population[-which(Population$observation_date<1960|
@@ -133,6 +136,7 @@ Temperature1 <- read_excel(paste(project.dir,"/covariates/StateClimate.xlsx",sep
                            sheet=1, skip=1)
 # Temperature1 <- select(Temperature1, 1, all_of(keep_years))
 head(Temperature1)
+
 
 Precipitation1 <- read_excel(paste(project.dir,"/covariates/StateClimate.xlsx",
                                    sep=""),sheet=2, skip=1)
@@ -198,15 +202,40 @@ names(Oil_price)<-variables2
 # Oil_price<-Oil_price[-which(Oil_price$Year<1960|Oil_price$Year>2015),]
 Oil_price<-Oil_price[-which(Oil_price$Year<1960),]
 
+#Upload GDP Implicit Price Deflator for US (inflation index)
+filedeflator_path <- paste(project.dir, "/covariates/GDPDEF.xlsx", sep="")
+Inflation_index <- read_excel(filedeflator_path, sheet=2)
+Inflation_index <- Inflation_index[-c(1:13,72:80),]
+colnames(Inflation_index) <- c("Year", "Deflator")
+
+Inflation_index <- Inflation_index %>%
+  mutate(Year= as.numeric(format(as.Date(Year), "%Y")),
+          Deflator= as.numeric(Deflator))
+
+# Set the base year for natural gas price comparison
+base_year <- 2017
+base_deflator <- Inflation_index$Deflator[Inflation_index$Year == base_year]
+
+
 #Upload natural gas prices data for US
 filegas_path <- paste(project.dir,"/covariates/N9190US3a.xls", 
                       sep="")
 Naturalgas_price <- read_excel(filegas_path,sheet=2, skip=2)
-Naturalgas_price <- Naturalgas_price[-c(1:38,92:104),]
+Naturalgas_price <- Naturalgas_price[-c(1:38,94:104),]
 Naturalgas_price$Date<-substr(Naturalgas_price$Date,1,4)
 
-# Rename variables 
-colnames(Naturalgas_price)<-c("Year","Natural_gas")
+# Rename Natural Gas variables 
+colnames(Naturalgas_price)<-c("Year","Natural_gas_nom")
+
+#Set natural gas price in terms of 2017 level
+Naturalgas_price <- Naturalgas_price %>%
+  mutate( Year = as.numeric(Year),
+          Natural_gas_nom= as.numeric(Natural_gas_nom)) %>%
+  left_join( Inflation_index, by = "Year") %>%
+  mutate(Natural_gas= (Natural_gas_nom * base_deflator) / Deflator)
+print(Naturalgas_price$Natural_gas)
+
+#Natural_gas represents the inflation adjusted wellhead price, while the Natural_gas_nom variable represents the nominal value
 
 # Ensure Year is the same variable type in each dataset: numeric
 Population$Year <- as.numeric(Population$Year)
@@ -214,11 +243,6 @@ Oil_price$Year <- as.numeric(Oil_price$Year)
 Temperature$Year <- as.numeric(Temperature$Year)
 Naturalgas_price$Year <- as.numeric(Naturalgas_price$Year)
 
-# Ensure Year is the same variable type in each dataset: numeric
-Population$Year <- as.numeric(Population$Year)
-Oil_price$Year <- as.numeric(Oil_price$Year)
-Temperature$Year <- as.numeric(Temperature$Year)
-Naturalgas_price$Year <- as.numeric(Naturalgas_price$Year)
 
 #Load renewable data
 renew <- read.csv(paste(project.dir,"/covariates/MER_T10_01.csv",sep=""))
@@ -253,7 +277,7 @@ merged_df <- merged_df %>%
   left_join(Precipitation, by= c("Year", "State"))
 
 merged_df <- merged_df %>%
-  left_join(Naturalgas_price, by = c("Year"))
+  left_join(Naturalgas_price %>% select(Year, Natural_gas), by = c("Year"))
 
 merged_df <- CO2_commercial_long %>%
   left_join(merged_df, by= c("Year", "State"))
